@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using JuegoChoques.Core;
 using UnityEngine;
@@ -13,6 +14,9 @@ namespace JuegoChoques
         public readonly List<Transform> parts = new List<Transform>();
         public int Damage { get; private set; }
         public bool Wrecked => Damage >= value;
+
+        /// <summary>Punto, normal y velocidad de cada choque que cuesta dinero.</summary>
+        public event Action<Vector3, Vector3, float> Crashed;
 
         public float Throttle;
         public float Steer;
@@ -45,6 +49,7 @@ namespace JuegoChoques
             int cost = DamageCalculator.ImpactCost(speed, value);
             if (cost == 0) return;
             Damage = DamageCalculator.Accumulate(Damage, cost, value);
+            Crashed?.Invoke(collision.GetContact(0).point, normal, speed);
             DetachParts(1 + cost * 4 / value);
         }
 
@@ -52,14 +57,16 @@ namespace JuegoChoques
         {
             while (count-- > 0 && parts.Count > 0)
             {
-                int i = Random.Range(0, parts.Count);
+                int i = UnityEngine.Random.Range(0, parts.Count);
                 Transform part = parts[i];
                 parts.RemoveAt(i);
                 part.SetParent(transform.parent, true);
-                part.gameObject.AddComponent<BoxCollider>();
+                // Las piezas sueltas no vuelven a chocar contra su propio carro.
+                Physics.IgnoreCollision(part.gameObject.AddComponent<BoxCollider>(), GetComponent<Collider>());
                 var rb = part.gameObject.AddComponent<Rigidbody>();
                 rb.mass = 20f;
-                rb.linearVelocity = body.linearVelocity + Random.insideUnitSphere * 6f + Vector3.up * 4f;
+                rb.linearVelocity = body.linearVelocity + UnityEngine.Random.insideUnitSphere * 6f + Vector3.up * 4f;
+                rb.angularVelocity = UnityEngine.Random.insideUnitSphere * 8f;
             }
         }
     }
