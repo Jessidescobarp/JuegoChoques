@@ -1,0 +1,7 @@
+POST http://localhost:5080/scores
+Content-Type: application/json
+
+{ "player": "Prueba", "car": "Rayo GT", "score": 500, "damage": 1200 }
+
+###
+GET http://localhost:5080/leaderboard
