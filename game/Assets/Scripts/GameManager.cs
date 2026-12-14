@@ -1,6 +1,8 @@
 using System.Collections;
+using System.Collections.Generic;
 using System.Text;
 using JuegoChoques.Core;
+using JuegoChoques.Visuals;
 using UnityEngine;
 using UnityEngine.Networking;
 
@@ -15,11 +17,12 @@ namespace JuegoChoques
         static readonly string[] CarNames = { "Rayo GT", "Cumbre 4x4", "Colibrí R" };
         static readonly float[] CarSpeeds = { 34f, 26f, 30f };
         static readonly int[] CarValues = { 60000, 45000, 30000 };
-        static readonly Color[] CarColors = { Color.blue, new Color(0.25f, 0.45f, 0.2f), Color.red };
 
-        Transform world;
+        Transform world, showcase;
         CarController car;
-        Camera cam;
+        Rigidbody carBody;
+        ChaseCamera chase;
+        CrashEffects effects;
         string result;
         string apiStatus = "";
 
@@ -28,54 +31,62 @@ namespace JuegoChoques
 
         void Start()
         {
-            cam = Camera.main;
-            if (cam == null) cam = new GameObject("Camera", typeof(Camera)).GetComponent<Camera>();
-            cam.clearFlags = CameraClearFlags.SolidColor;
-            cam.backgroundColor = new Color(0.45f, 0.65f, 0.95f);
-            if (FindAnyLight() == null)
+            Scenery.Build(TrackLength);
+            effects = new GameObject("Effects").AddComponent<CrashEffects>();
+            Camera cam = Camera.main;
+            if (cam == null)
             {
-                var sun = new GameObject("Sun").AddComponent<Light>();
-                sun.type = LightType.Directional;
-                sun.transform.rotation = Quaternion.Euler(50f, -30f, 0f);
+                cam = new GameObject("Camera", typeof(Camera)).GetComponent<Camera>();
+                cam.tag = "MainCamera";
             }
+            chase = cam.gameObject.AddComponent<ChaseCamera>();
+            ShowCars();
         }
 
-        static Light FindAnyLight() => Object.FindAnyObjectByType<Light>();
+        // Los tres carros en la vía mientras se elige uno.
+        void ShowCars()
+        {
+            showcase = new GameObject("Showcase").transform;
+            for (int i = 0; i < CarNames.Length; i++)
+            {
+                var root = new GameObject(CarNames[i]).transform;
+                root.SetParent(showcase, false);
+                root.position = new Vector3(-3.1f + i * 3.1f, 0.5f, 10f + Mathf.Abs(i - 1) * 0.8f);
+                root.rotation = Quaternion.Euler(0f, 205f, 0f);
+                CarModel.Build(i, root, new List<Transform>());
+            }
+            chase.Showcase();
+        }
 
         void StartRun(int index)
         {
+            if (showcase != null) Destroy(showcase.gameObject);
             if (world != null) Destroy(world.gameObject);
             world = new GameObject("World").transform;
             result = null;
             apiStatus = "";
-
-            float middle = TrackLength / 2f;
-            Box("Road", new Vector3(0, -0.5f, middle), new Vector3(12, 1, TrackLength + 40), Color.gray);
-            Decoration("Line", new Vector3(0, 0.01f, middle), new Vector3(0.25f, 0.01f, TrackLength), Color.yellow);
-            Box("Mountain", new Vector3(10, 4, middle), new Vector3(8, 10, TrackLength + 40), new Color(0.75f, 0.55f, 0.3f));
-            Box("Valley", new Vector3(-30, -25, middle), new Vector3(48, 1, TrackLength + 40), new Color(0.2f, 0.35f, 0.2f));
-            Decoration("Finish", new Vector3(0, 0.02f, TrackLength), new Vector3(12, 0.01f, 2), Color.white);
+            effects.Clear();
+            BuildFinishLine();
 
             car = BuildCar(index);
-            BuildObstacle("Truck 1", new Vector3(3, 2, 60), new Vector3(3, 3.6f, 12), 10f, Color.blue);
-            BuildObstacle("Tank", new Vector3(-2.5f, 1.3f, 220), new Vector3(4, 2.4f, 7), -8f, new Color(0.3f, 0.35f, 0.2f));
-            BuildObstacle("Truck 2", new Vector3(2.5f, 2, 460), new Vector3(3, 3.6f, 12), -12f, Color.red);
+            chase.Follow(carBody);
+            HeavyVehicles.Truck(BuildObstacle("Truck 1", new Vector3(3, 2, 60), new Vector3(3, 3.6f, 12), 10f),
+                new Color(0.7f, 0.04f, 0.03f), new Color(0.03f, 0.13f, 0.5f), 10f);
+            HeavyVehicles.Tank(BuildObstacle("Tank", new Vector3(-2.5f, 1.3f, 220), new Vector3(4, 2.4f, 7), -8f));
+            HeavyVehicles.Truck(BuildObstacle("Truck 2", new Vector3(2.5f, 2, 460), new Vector3(3, 3.6f, 12), -12f),
+                new Color(0.9f, 0.45f, 0.05f), new Color(0.55f, 0.06f, 0.05f), 12f);
         }
 
-        GameObject Box(string name, Vector3 position, Vector3 scale, Color color, Transform parent = null)
+        // Cuadros pintados en el piso: sin collider para que no cuenten como choque.
+        void BuildFinishLine()
         {
-            var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            go.name = name;
-            go.transform.SetParent(parent != null ? parent : world, false);
-            go.transform.localPosition = position;
-            go.transform.localScale = scale;
-            go.GetComponent<Renderer>().material.color = color;
-            return go;
+            var mesh = new MeshBuilder();
+            for (int x = 0; x < 10; x++)
+                for (int z = 0; z < 3; z++)
+                    mesh.Box(new Vector3(-4.5f + x, 0.018f, TrackLength - 1f + z), new Vector3(1f, 0.01f, 1f),
+                        new Finish((x + z) % 2 == 0 ? Color.white : new Color(0.03f, 0.03f, 0.03f)));
+            mesh.ToObject("Finish", world, Materials.Prop);
         }
-
-        // Marcas pintadas en el piso: sin collider para que no cuenten como choque.
-        void Decoration(string name, Vector3 position, Vector3 scale, Color color) =>
-            Destroy(Box(name, position, scale, color).GetComponent<Collider>());
 
         CarController BuildCar(int index)
         {
@@ -84,40 +95,41 @@ namespace JuegoChoques
             root.transform.position = new Vector3(2.5f, 0.55f, 5f);
             var collider = root.AddComponent<BoxCollider>();
             collider.size = new Vector3(2f, 1f, 4f);
-            var body = root.AddComponent<Rigidbody>();
-            body.mass = 1200f;
-            body.centerOfMass = new Vector3(0, -0.4f, 0);
-            body.collisionDetectionMode = CollisionDetectionMode.Continuous;
+            carBody = root.AddComponent<Rigidbody>();
+            carBody.mass = 1200f;
+            carBody.centerOfMass = new Vector3(0, -0.4f, 0);
+            carBody.collisionDetectionMode = CollisionDetectionMode.Continuous;
+            carBody.interpolation = RigidbodyInterpolation.Interpolate;
 
             var controller = root.AddComponent<CarController>();
             controller.maxSpeed = CarSpeeds[index];
             controller.value = CarValues[index];
 
-            Box("Chassis", Vector3.zero, new Vector3(2, 0.6f, 4), CarColors[index], root.transform)
-                .GetComponent<Collider>().enabled = false;
-
-            Part(controller, "Cabin", new Vector3(0, 0.6f, -0.3f), new Vector3(1.8f, 0.6f, 1.8f), CarColors[index]);
-            Part(controller, "Hood", new Vector3(0, 0.38f, 1.3f), new Vector3(1.8f, 0.15f, 1.2f), CarColors[index]);
-            Part(controller, "Spoiler", new Vector3(0, 0.6f, -1.9f), new Vector3(1.9f, 0.1f, 0.3f), Color.black);
-            foreach (float x in new[] { -1.05f, 1.05f })
-                foreach (float z in new[] { -1.3f, 1.3f })
-                    Part(controller, "Wheel", new Vector3(x, -0.2f, z), new Vector3(0.3f, 0.7f, 0.7f), Color.black);
+            CarLook look = CarModel.Build(index, root.transform, controller.parts);
+            controller.Crashed += (point, normal, speed) =>
+            {
+                look.Dent(point, normal, speed);
+                effects.Impact(point, normal, speed, carBody.linearVelocity);
+                chase.Shake(speed);
+            };
             return controller;
         }
 
-        void Part(CarController owner, string name, Vector3 position, Vector3 scale, Color color)
+        // Devuelve el contenedor visual, orientado hacia donde avanza.
+        Transform BuildObstacle(string name, Vector3 position, Vector3 size, float speed)
         {
-            var go = Box(name, position, scale, color, owner.transform);
-            DestroyImmediate(go.GetComponent<Collider>()); // recibe collider al desprenderse
-            owner.parts.Add(go.transform);
-        }
-
-        void BuildObstacle(string name, Vector3 position, Vector3 scale, float speed, Color color)
-        {
-            var go = Box(name, position, scale, color);
+            var go = new GameObject(name);
+            go.transform.SetParent(world, false);
+            go.transform.localPosition = position;
+            go.AddComponent<BoxCollider>().size = size;
             var body = go.AddComponent<Rigidbody>();
             body.isKinematic = true;
+            body.interpolation = RigidbodyInterpolation.Interpolate;
             go.AddComponent<Obstacle>().speed = speed;
+            var visual = new GameObject("Visual").transform;
+            visual.SetParent(go.transform, false);
+            visual.localRotation = Quaternion.Euler(0f, speed < 0f ? 180f : 0f, 0f);
+            return visual;
         }
 
         void Update()
@@ -153,10 +165,7 @@ namespace JuegoChoques
 
         void LateUpdate()
         {
-            if (car == null) return;
-            Vector3 target = car.transform.position;
-            cam.transform.position = Vector3.Lerp(cam.transform.position, target + new Vector3(0, 5, -11), 8f * Time.deltaTime);
-            cam.transform.LookAt(target + Vector3.forward * 4f);
+            if (car != null) effects.Trail(car.transform, carBody.linearVelocity, (float)car.Damage / car.value);
         }
 
         int CurrentScore =>
@@ -186,26 +195,59 @@ namespace JuegoChoques
 
         void OnGUI()
         {
-            float scale = Screen.height / 720f;
+            float scale = Mathf.Min(Screen.height / 720f, Screen.width / 420f);
             GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1));
-            float width = Screen.width / scale;
-            var title = new GUIStyle(GUI.skin.label) { fontSize = 32, alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
+            float width = Screen.width / scale, height = Screen.height / scale;
 
             if (car != null)
             {
                 float ratio = (float)car.Damage / car.value;
-                GUI.Label(new Rect(0, 20, width, 40), "COSTO DE DAÑOS", title);
-                title.normal.textColor = ratio < 0.2f ? Color.green : ratio < 0.5f ? Color.yellow : Color.red;
-                GUI.Label(new Rect(0, 60, width, 40), $"${car.Damage:N0}", title);
-                title.normal.textColor = Color.white;
+                Color cost = ratio < 0.2f ? new Color(0.25f, 1f, 0.3f) : ratio < 0.5f ? new Color(1f, 0.88f, 0.15f) : new Color(1f, 0.16f, 0.2f);
+                Outlined(new Rect(0, 24, width, 44), "COSTO DE DAÑOS", 34, Color.white);
+                Outlined(new Rect(0, 66, width, 46), $"${car.Damage:N0}", 38, cost);
                 if (result == null) return;
-                GUI.Label(new Rect(0, 180, width, 40), result, title);
-                GUI.Label(new Rect(0, 220, width, 40), apiStatus, title);
+                Outlined(new Rect(0, 180, width, 44), result, 28, new Color(1f, 0.7f, 0.15f));
+                Outlined(new Rect(0, 226, width, 34), apiStatus, 22, Color.white);
+            }
+            else
+            {
+                Outlined(new Rect(0, 50, width, 64), "JUEGO DE CHOQUES", 38, Color.white);
+                Outlined(new Rect(0, 112, width, 34), "Elige tu carro", 24, new Color(0.7f, 1f, 0.45f));
             }
 
+            // En fila si la pantalla es ancha; en columna si es vertical.
+            bool row = width > 820f;
             for (int i = 0; i < CarNames.Length; i++)
-                if (GUI.Button(new Rect(width / 2 - 140, 290 + i * 70, 280, 55), CarNames[i]))
-                    StartRun(i);
+            {
+                Rect area = row
+                    ? new Rect(width / 2 - 400 + i * 270, height - 110, 260, 62)
+                    : new Rect(width / 2 - 140, height - 250 + i * 70, 280, 58);
+                if (CarButton(area, CarNames[i])) StartRun(i);
+            }
+        }
+
+        static bool CarButton(Rect area, string text)
+        {
+            bool hover = area.Contains(Event.current.mousePosition);
+            GUI.DrawTexture(area, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, new Color(0.04f, 0.05f, 0.07f, hover ? 0.9f : 0.68f), 0f, 12f);
+            GUI.DrawTexture(area, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, new Color(1f, 0.7f, 0.15f, hover ? 1f : 0.55f), 2f, 12f);
+            Outlined(area, text, 25, Color.white);
+            return GUI.Button(area, GUIContent.none, GUIStyle.none);
+        }
+
+        // Texto grueso con borde negro.
+        static void Outlined(Rect area, string text, int size, Color color)
+        {
+            var style = new GUIStyle(GUI.skin.label) { fontSize = size, alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold, wordWrap = false };
+            float border = Mathf.Max(1.5f, size / 15f);
+            style.normal.textColor = style.hover.textColor = new Color(0f, 0f, 0f, 0.9f);
+            for (int i = 0; i < 8; i++)
+            {
+                float angle = i * Mathf.PI / 4f;
+                GUI.Label(new Rect(area.x + Mathf.Cos(angle) * border, area.y + Mathf.Sin(angle) * border, area.width, area.height), text, style);
+            }
+            style.normal.textColor = style.hover.textColor = color;
+            GUI.Label(area, text, style);
         }
     }
 }
