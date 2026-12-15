@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using System.Text;
+using JuegoChoques.Audio;
 using JuegoChoques.Core;
 using JuegoChoques.Visuals;
 using UnityEngine;
@@ -22,6 +23,7 @@ namespace JuegoChoques
         CarController car;
         Rigidbody carBody;
         ChaseCamera chase;
+        GameAudio sound;
         CrashEffects effects;
         string result;
         string apiStatus = "";
@@ -43,6 +45,7 @@ namespace JuegoChoques
                 cam.tag = "MainCamera";
             }
             chase = cam.gameObject.AddComponent<ChaseCamera>();
+            sound = cam.gameObject.AddComponent<GameAudio>();
             ShowCars();
         }
 
@@ -74,6 +77,7 @@ namespace JuegoChoques
 
             car = BuildCar(index);
             chase.Follow(carBody);
+            sound.Follow(car, carBody);
             Transform firstTruck = BuildObstacle("Truck 1", new Vector3(3, 2, 60), new Vector3(3, 3.6f, 12), 10f);
             HeavyVehicles.Truck(firstTruck, new Color(0.7f, 0.04f, 0.03f), new Color(0.03f, 0.13f, 0.5f), 10f);
             truck = firstTruck.parent;
@@ -119,6 +123,7 @@ namespace JuegoChoques
                 look.Dent(point, normal, speed);
                 effects.Impact(point, normal, speed, carBody.linearVelocity);
                 chase.Shake(speed);
+                sound.Crash(speed);
             };
             return controller;
         }
@@ -181,7 +186,9 @@ namespace JuegoChoques
         {
             MissionState before = mission;
             mission = MissionRules.Update(mission, car.transform.position.z, car.Damage, truck.position.z, tank.position.z);
-            if (mission != before) missionShownAt = Time.time;
+            if (mission == before) return;
+            missionShownAt = Time.time;
+            if (mission == MissionState.Passed) sound.MissionPassed();
         }
 
         int CurrentScore =>
