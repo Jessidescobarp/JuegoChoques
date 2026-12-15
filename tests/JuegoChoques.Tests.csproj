@@ -13,6 +13,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../game/Assets/Scripts/Core/DamageCalculator.cs" />
+    <Compile Include="../game/Assets/Scripts/Core/MissionRules.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../api/JuegoChoques.Api.csproj" />
