@@ -27,6 +27,9 @@ namespace JuegoChoques
         CrashEffects effects;
         string result;
         string apiStatus = "";
+        Transform truck, tank;
+        MissionState mission;
+        float missionShownAt;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot() => new GameObject("GameManager").AddComponent<GameManager>();
@@ -68,15 +71,20 @@ namespace JuegoChoques
             world = new GameObject("World").transform;
             result = null;
             apiStatus = "";
+            mission = MissionState.Pending;
             effects.Clear();
             BuildFinishLine();
 
             car = BuildCar(index);
             chase.Follow(carBody);
             sound.Follow(car, carBody);
-            HeavyVehicles.Truck(BuildObstacle("Truck 1", new Vector3(3, 2, 60), new Vector3(3, 3.6f, 12), 10f),
-                new Color(0.7f, 0.04f, 0.03f), new Color(0.03f, 0.13f, 0.5f), 10f);
-            HeavyVehicles.Tank(BuildObstacle("Tank", new Vector3(-2.5f, 1.3f, 220), new Vector3(4, 2.4f, 7), -8f));
+            Transform firstTruck = BuildObstacle("Truck 1", new Vector3(3, 2, 60), new Vector3(3, 3.6f, 12), 10f);
+            HeavyVehicles.Truck(firstTruck, new Color(0.7f, 0.04f, 0.03f), new Color(0.03f, 0.13f, 0.5f), 10f);
+            truck = firstTruck.parent;
+            // Sale en el metro 178 para cruzarse con el camión justo cuando llega el carro.
+            Transform tankVisual = BuildObstacle("Tank", new Vector3(-3f, 1.3f, 178), new Vector3(4, 2.4f, 7), -8f);
+            HeavyVehicles.Tank(tankVisual);
+            tank = tankVisual.parent;
             HeavyVehicles.Truck(BuildObstacle("Truck 2", new Vector3(2.5f, 2, 460), new Vector3(3, 3.6f, 12), -12f),
                 new Color(0.9f, 0.45f, 0.05f), new Color(0.55f, 0.06f, 0.05f), 12f);
         }
@@ -163,6 +171,7 @@ namespace JuegoChoques
             car.Steer = result == null ? steer : 0f;
 
             if (result != null) return;
+            UpdateMission();
             if (car.transform.position.y < -8f) Finish("Caíste al barranco");
             else if (car.Wrecked) Finish("Carro inservible");
             else if (car.transform.position.z >= TrackLength) Finish("¡Llegaste!");
@@ -171,6 +180,15 @@ namespace JuegoChoques
         void LateUpdate()
         {
             if (car != null) effects.Trail(car.transform, carBody.linearVelocity, (float)car.Damage / car.value);
+        }
+
+        void UpdateMission()
+        {
+            MissionState before = mission;
+            mission = MissionRules.Update(mission, car.transform.position.z, car.Damage, truck.position.z, tank.position.z);
+            if (mission == before) return;
+            missionShownAt = Time.time;
+            if (mission == MissionState.Passed) sound.MissionPassed();
         }
 
         int CurrentScore =>
@@ -210,9 +228,10 @@ namespace JuegoChoques
                 Color cost = ratio < 0.2f ? new Color(0.25f, 1f, 0.3f) : ratio < 0.5f ? new Color(1f, 0.88f, 0.15f) : new Color(1f, 0.16f, 0.2f);
                 Outlined(new Rect(0, 24, width, 44), "COSTO DE DAÑOS", 34, Color.white);
                 Outlined(new Rect(0, 66, width, 46), $"${car.Damage:N0}", 38, cost);
+                MissionBanner(width);
                 if (result == null) return;
-                Outlined(new Rect(0, 180, width, 44), result, 28, new Color(1f, 0.7f, 0.15f));
-                Outlined(new Rect(0, 226, width, 34), apiStatus, 22, Color.white);
+                Outlined(new Rect(0, 200, width, 44), result, 28, new Color(1f, 0.7f, 0.15f));
+                Outlined(new Rect(0, 246, width, 34), apiStatus, 22, Color.white);
             }
             else
             {
@@ -229,6 +248,21 @@ namespace JuegoChoques
                     : new Rect(width / 2 - 140, height - 250 + i * 70, 280, 58);
                 if (CarButton(area, CarNames[i])) StartRun(i);
             }
+        }
+
+        void MissionBanner(float width)
+        {
+            float age = Time.time - missionShownAt;
+            if (mission == MissionState.Pending)
+                Outlined(new Rect(0, 116, width, 30), "MISIÓN: pasa entre el tanque y el camión sin chocar", 18, new Color(0.85f, 0.95f, 1f));
+            else if (mission == MissionState.Passed && age < 4f)
+            {
+                float pop = 1f + Mathf.Max(0f, 0.35f - age) * 1.2f; // entra con un pequeño salto
+                Outlined(new Rect(0, 116, width, 52), "¡MISIÓN CUMPLIDA!", Mathf.RoundToInt(40 * pop), new Color(1f, 0.78f, 0.1f));
+                Outlined(new Rect(0, 164, width, 30), "Sin un rasguño", 22, Color.white);
+            }
+            else if (mission == MissionState.Failed && age < 2.5f)
+                Outlined(new Rect(0, 116, width, 34), "Misión fallida", 24, new Color(1f, 0.45f, 0.4f));
         }
 
         static bool CarButton(Rect area, string text)

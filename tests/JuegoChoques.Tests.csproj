@@ -15,6 +15,7 @@
     <Compile Include="../game/Assets/Scripts/Core/DamageCalculator.cs" />
     <Compile Include="../game/Assets/Scripts/Audio/SoundSynth.cs" />
     <Compile Include="../game/Assets/Scripts/Audio/AudioMix.cs" />
+    <Compile Include="../game/Assets/Scripts/Core/MissionRules.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../api/JuegoChoques.Api.csproj" />
